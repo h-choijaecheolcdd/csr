@@ -1,0 +1,4 @@
+.*
+var
+backups
+**/__pycache__

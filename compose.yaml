@@ -1,0 +1,65 @@
+x-runtime: &runtime
+  image: hustation-csr:local
+  build: .
+  env_file: .env
+  environment:
+    DATABASE_PATH: /var/lib/csr/csr.sqlite3
+  volumes:
+    - data:/var/lib/csr
+    - backups:/backup
+  init: true
+  security_opt:
+    - no-new-privileges:true
+services:
+  migrate:
+    <<: *runtime
+    command: ["python", "-m", "backend", "migrate"]
+  app:
+    <<: *runtime
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_PATH: /var/lib/csr/csr.sqlite3
+      TRUST_PROXY: "1"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health/ready',timeout=5).close()"]
+      interval: 20s
+      timeout: 7s
+      retries: 3
+    networks: [proxy]
+  worker:
+    <<: *runtime
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["python", "-m", "backend", "worker"]
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    init: true
+    networks: [proxy]
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${TLS_DIR:?TLS_DIR must point to the host certificate directory}:/etc/nginx/tls:ro
+    environment:
+      CSR_HOST: ${CSR_HOST:?CSR_HOST must contain the production hostname}
+    networks: [proxy]
+networks:
+  proxy:
+volumes:
+  data:
+  backups:

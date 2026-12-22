@@ -1,0 +1,28 @@
+server {
+    listen 80;
+    server_name ${CSR_HOST};
+    access_log off;
+    return 308 https://${CSR_HOST}$request_uri;
+}
+server {
+    listen 443 ssl;
+    server_name ${CSR_HOST};
+    ssl_certificate /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 21m;
+    access_log off;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location /api/ {
+        proxy_pass http://app:8000;
+        proxy_set_header Host ${CSR_HOST};
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_read_timeout 60s;
+    }
+    location / {
+        proxy_pass http://frontend:3000;
+        proxy_set_header Host ${CSR_HOST};
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+    }
+}
